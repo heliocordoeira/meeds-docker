@@ -33,18 +33,35 @@ fica armazenada no MySQL da propria instancia.
 5. Aplicar os blocos de `caddy/Caddyfile.snippet` no Caddy do host,
    ajustando o dominio.
 
-## Pendencia conhecida: SSO via Turi Access
+## SSO via Turi Access
 
-O Meeds tem um cliente OIDC nativo (`io.meeds.oauth.openid.OpenIdProcessor`,
+O Meeds tem um cliente OIDC nativo (`io.meeds.oauth.openid.OpenIdProcessorImpl`,
 em `social-component-oauth-auth.jar`), configuravel via propriedades
 `exo.oauth.openid.*` (clientId, clientSecret, redirectURL, scope,
-wellKnownConfigurationUrl). Confirmado por decompilacao: esse cliente
-**nao implementa PKCE nem envia nonce** -- e um Authorization Code Flow
-classico de cliente confidencial (client_secret). O provedor OIDC da
-Plataforma Turi (`oidc_provider_service.py`) hoje exige PKCE S256 de forma
-incondicional para todo cliente registrado. Para este cliente funcionar,
-e necessaria uma decisao arquitetural na Plataforma Turi (tornar PKCE
-opcional para clientes confidenciais que ja autenticam via client_secret) --
-nao e necessario nenhum addon Java/Spring novo no Meeds. O mecanismo exato
-de como `exo.oauth.openid.*` e exposto como variavel de ambiente nesta
-imagem Docker ainda precisa ser confirmado quando essa decisao for tomada.
+wellKnownConfigurationUrl). A imagem implantada (`meedsio/meeds:7.2.0_0`,
+build de 2026-07-01) nao envia `nonce` nem `code_challenge`/`code_verifier`
+(confirmado por decompilacao do jar). Lendo o codigo-fonte (branch
+`develop` do fork `heliocordoeira/social`), o suporte a `nonce` ja existe
+upstream desde o commit `164f549e0` (2026-08-10, posterior ao build da
+nossa imagem) -- mas PKCE continua ausente em qualquer versao, incluindo
+a mais recente.
+
+**PKCE ja foi implementado e testado no cliente existente** (branch
+`turi-customizations` do fork `heliocordoeira/social`, commit
+`2d538f605`): `initialInteraction()` gera `code_verifier`/`code_challenge`
+(SHA-256, RFC 7636) e os anexa a URL de autorizacao; `obtainAccessToken()`
+envia o `code_verifier` na troca do codigo por token. Sem addon novo --
+alteracao isolada de ~50 linhas no cliente ja existente. 36/36 testes do
+modulo `oauth-auth` passam (`mvn test`, requer JDK 25+).
+
+**O que ainda falta para isso virar SSO funcional em producao** (tarefa
+separada, nao-bloqueante, nao iniciada): o jar `social-component-oauth-auth.jar`
+e uma dependencia empacotada dentro da imagem oficial -- nao e reconstruido
+automaticamente a partir deste codigo-fonte. Falta: (1) decidir o mecanismo
+de empacotamento (camada Docker substituindo o jar, ou build completo da
+imagem a partir do fork), (2) confirmar como `exo.oauth.openid.*` e exposto
+como variavel de ambiente nesta imagem, (3) registrar um client confidencial
+para o Meeds em `oidc_provider_clients` na Plataforma Turi, (4) testar o
+login real ponta a ponta. Por decisao explicita, o PKCE do provedor de
+identidade de producao (Plataforma Turi) nao foi relaxado/tornado opcional
+-- a adaptacao ficou inteiramente do lado do cliente Meeds.

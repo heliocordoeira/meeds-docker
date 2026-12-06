@@ -1,0 +1,18 @@
+# Blocos reais usados em producao para Turi.Social e Turi.Engage.
+# Gere seu proprio hash de Basic Auth com: caddy hash-password
+# Ambos os dominios apontam para a MESMA instalacao do Meeds.
+
+social.turi.work {
+	basic_auth {
+		turihomolog <SUBSTITUA_PELO_SEU_HASH_BCRYPT>
+	}
+	reverse_proxy turi-social-meeds-meeds-1:8080 {
+		header_up -Authorization
+	}
+}
+
+engage.turi.work {
+	@root path /
+	redir @root https://social.turi.work/portal/overview permanent
+	redir https://social.turi.work{uri} permanent
+}

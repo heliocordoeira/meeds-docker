@@ -14,6 +14,15 @@
 # Revisao e testes do patch: ver commits 2d538f605 e 0c32ccc6e em
 # heliocordoeira/social (39/39 testes do modulo passam, JDK 25).
 #
+# O enforcer-plugin do modulo exige JDK >=25 so para RODAR o Maven (ver
+# maven-enforcer-plugin no pom) -- o BYTECODE gerado precisa continuar
+# compativel com o runtime da imagem oficial, que roda Java 21 (Zulu
+# 21.0.11). Sem "-Dmaven.compiler.release=21" o compiler plugin usa o
+# default do toolchain (25), gerando class files versao 69 que o Tomcat
+# do Meeds (JRE 21, max versao 65) rejeita com UnsupportedClassVersionError
+# -- isso ja aconteceu uma vez aqui e derrubou o contexto /portal inteiro,
+# nao so o OIDC. Mantenha este flag.
+#
 # Rollback: a imagem oficial original nao e modificada. Para reverter,
 # volte a usar "meedsio/meeds:7.2.0_0" no compose.yml -- ver README.md.
 
@@ -26,7 +35,7 @@ RUN git clone https://github.com/heliocordoeira/social.git /src \
  && cd /src \
  && git checkout "${SOCIAL_FORK_COMMIT}"
 WORKDIR /src/component/oauth-auth
-RUN mvn -q -DskipTests package
+RUN mvn -q -DskipTests -Dmaven.compiler.release=21 package
 
 FROM ${BASE_IMAGE}
 COPY --from=oauth-auth-builder --chown=meeds:meeds \

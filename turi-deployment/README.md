@@ -38,30 +38,64 @@ fica armazenada no MySQL da propria instancia.
 O Meeds tem um cliente OIDC nativo (`io.meeds.oauth.openid.OpenIdProcessorImpl`,
 em `social-component-oauth-auth.jar`), configuravel via propriedades
 `exo.oauth.openid.*` (clientId, clientSecret, redirectURL, scope,
-wellKnownConfigurationUrl). A imagem implantada (`meedsio/meeds:7.2.0_0`,
-build de 2026-07-01) nao envia `nonce` nem `code_challenge`/`code_verifier`
-(confirmado por decompilacao do jar). Lendo o codigo-fonte (branch
-`develop` do fork `heliocordoeira/social`), o suporte a `nonce` ja existe
-upstream desde o commit `164f549e0` (2026-08-10, posterior ao build da
-nossa imagem) -- mas PKCE continua ausente em qualquer versao, incluindo
-a mais recente.
+wellKnownConfigurationUrl). A imagem oficial `meedsio/meeds:7.2.0_0`
+(build de 2026-07-01) nao envia PKCE nem `nonce` por padrao.
 
-**PKCE ja foi implementado e testado no cliente existente** (branch
+**Status: implementado, empacotado e implantado em producao** (branch
 `turi-customizations` do fork `heliocordoeira/social`, commit
-`2d538f605`): `initialInteraction()` gera `code_verifier`/`code_challenge`
-(SHA-256, RFC 7636) e os anexa a URL de autorizacao; `obtainAccessToken()`
-envia o `code_verifier` na troca do codigo por token. Sem addon novo --
-alteracao isolada de ~50 linhas no cliente ja existente. 36/36 testes do
-modulo `oauth-auth` passam (`mvn test`, requer JDK 25+).
+`0c32ccc6e`). `initialInteraction()` gera `code_verifier`/`code_challenge`
+(SHA-256, RFC 7636) e os anexa a URL de autorizacao junto com `nonce` e
+`state`; `obtainAccessToken()` envia o `code_verifier` na troca do codigo
+por token; todos os atributos de sessao (`state`, `nonce`,
+`code_verifier`) sao limpos tanto no sucesso quanto em qualquer falha
+(`clearOAuthSessionAttributes()`). Sem addon novo -- alteracao isolada no
+cliente ja existente. 39/39 testes do modulo `oauth-auth` passam
+(`mvn test`, requer JDK 25+), incluindo 3 testes de fluxo completo
+(autorizacao + troca de token via servidor HTTP real, cobrindo rejeicao
+de credenciais e `state` invalido).
 
-**O que ainda falta para isso virar SSO funcional em producao** (tarefa
-separada, nao-bloqueante, nao iniciada): o jar `social-component-oauth-auth.jar`
-e uma dependencia empacotada dentro da imagem oficial -- nao e reconstruido
-automaticamente a partir deste codigo-fonte. Falta: (1) decidir o mecanismo
-de empacotamento (camada Docker substituindo o jar, ou build completo da
-imagem a partir do fork), (2) confirmar como `exo.oauth.openid.*` e exposto
-como variavel de ambiente nesta imagem, (3) registrar um client confidencial
-para o Meeds em `oidc_provider_clients` na Plataforma Turi, (4) testar o
-login real ponta a ponta. Por decisao explicita, o PKCE do provedor de
-identidade de producao (Plataforma Turi) nao foi relaxado/tornado opcional
--- a adaptacao ficou inteiramente do lado do cliente Meeds.
+**Empacotamento.** `Dockerfile.turi-sso` (multi-stage): compila apenas
+`component/oauth-auth` a partir do fork, pinado por commit exato
+(`SOCIAL_FORK_COMMIT`), e substitui unicamente o jar dentro da imagem
+oficial -- nada mais e recompilado. Imagem resultante:
+`turi/meeds:7.2.0_0-pkce-sso`.
+
+> **Atencao -- incompatibilidade de bytecode Java 21/25 (achado real, ja
+> corrigido).** O modulo `oauth-auth` exige JDK 25+ so para RODAR o Maven
+> (`maven-enforcer-plugin`), mas o runtime da imagem oficial e Java 21
+> (Zulu 21.0.11, class file max versao 65). Sem
+> `-Dmaven.compiler.release=21` no build, o compiler plugin usa o default
+> do toolchain (25), gerando class files versao 69 -- o Tomcat rejeita
+> com `UnsupportedClassVersionError` e **derruba o contexto `/portal`
+> inteiro**, nao so o OIDC. O `Dockerfile.turi-sso` ja inclui o flag
+> correto; nao remova.
+>
+> **Atencao -- `CATALINA_OPTS` e word-split sem aspas.** O hook oficial
+> `setenv-customize.sh` (lido a cada start, nenhum arquivo da imagem
+> oficial e modificado) nao pode receber valores com espaco embutido em
+> `-D...=valor` (ex.: `scope=openid email profile` quebra a linha de
+> comando do Java). O default do `configuration.xml` bundled ja cobre o
+> `scope`; nao adicione overrides com espaco.
+
+**Implantacao.** `docker compose up -d meeds` recria somente o servico
+`meeds` -- MySQL, Elasticsearch, Matrix, volumes, usuarios e branding
+preservados. Rollback: tag `turi/meeds:7.2.0_0-pre-pkce-rollback` aponta
+para a imagem oficial original intacta; para reverter, troque a imagem de
+volta em `compose.yml`.
+
+**Turi Access.** Client confidencial `social` registrado em
+`oidc_provider_clients` na Plataforma Turi
+(`redirect_uris=https://social.turi.work/portal/openidAuth`), PKCE
+obrigatorio no provedor preservado sem alteracao.
+`turi_apps.social.launch_url` atualizado para
+`https://social.turi.work/portal/openidAuth` (antes: `/portal/meeds`),
+para que o Turi Access dispare o SSO real. `engage` nao foi alterado
+(redirect do Caddy para `/portal/overview` continua intacto).
+
+**Homologado sem usar senha real:** `GET /portal/openidAuth` redireciona
+corretamente para `https://plataforma.turi.work/api/oidc/authorize` com
+`code_challenge`, `code_challenge_method=S256`, `nonce` e `state`
+presentes; a Plataforma Turi aceita o client e inicia o fluxo de login
+normalmente (sem erro de client/redirect_uri). Falta apenas o login real
+de um usuario (Helio ou Eduardo) para confirmacao final ponta a ponta --
+isso so o proprio usuario pode fazer.

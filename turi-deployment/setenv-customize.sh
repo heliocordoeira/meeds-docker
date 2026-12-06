@@ -24,7 +24,10 @@ if [ "${MEEDS_OAUTH_OPENID_ENABLED:-false}" = "true" ]; then
   CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.clientId=${MEEDS_OAUTH_OPENID_CLIENT_ID}"
   CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.clientSecret=${MEEDS_OAUTH_OPENID_CLIENT_SECRET}"
   CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.redirectURL=${MEEDS_OAUTH_OPENID_REDIRECT_URL}"
-  CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.scope=${MEEDS_OAUTH_OPENID_SCOPE:-openid email profile}"
+  # scope intentionally not overridden: CATALINA_OPTS is word-split on spaces when
+  # exec'd, so a multi-word value like "openid email profile" breaks the java command
+  # line (confirmed: "Could not find or load main class email"). configuration.xml's
+  # own default (${exo.oauth.openid.scope:openid email profile}) already covers this.
   CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.accessType=${MEEDS_OAUTH_OPENID_ACCESS_TYPE:-offline}"
   CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.wellKnownConfigurationUrl=${MEEDS_OAUTH_OPENID_WELL_KNOWN_URL}"
   CATALINA_OPTS="${CATALINA_OPTS} -Dexo.oauth.openid.propagate.logout=${MEEDS_OAUTH_OPENID_PROPAGATE_LOGOUT:-false}"

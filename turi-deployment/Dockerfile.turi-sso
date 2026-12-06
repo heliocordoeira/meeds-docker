@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+
+# Imagem personalizada do Meeds para a Turi.
+#
+# Unico objetivo: aplicar PKCE S256 (RFC 7636) ao cliente OIDC nativo
+# (io.meeds.oauth.openid.OpenIdProcessorImpl) para homologar o SSO via Turi
+# Access. Nenhum outro artefato da plataforma oficial e alterado.
+#
+# Builda apenas o modulo component/oauth-auth do fork heliocordoeira/social
+# (branch turi-customizations) e substitui unicamente o jar
+# social-component-oauth-auth.jar dentro da imagem oficial
+# meedsio/meeds:7.2.0_0 -- nada mais e recompilado.
+#
+# Revisao e testes do patch: ver commits 2d538f605 e 0c32ccc6e em
+# heliocordoeira/social (39/39 testes do modulo passam, JDK 25).
+#
+# Rollback: a imagem oficial original nao e modificada. Para reverter,
+# volte a usar "meedsio/meeds:7.2.0_0" no compose.yml -- ver README.md.
+
+ARG BASE_IMAGE=meedsio/meeds:7.2.0_0
+ARG SOCIAL_FORK_COMMIT=0c32ccc6ee642b83fade654b972ab7ade1c85ded
+
+FROM maven:3.9-eclipse-temurin-25 AS oauth-auth-builder
+ARG SOCIAL_FORK_COMMIT
+RUN git clone https://github.com/heliocordoeira/social.git /src \
+ && cd /src \
+ && git checkout "${SOCIAL_FORK_COMMIT}"
+WORKDIR /src/component/oauth-auth
+RUN mvn -q -DskipTests package
+
+FROM ${BASE_IMAGE}
+COPY --from=oauth-auth-builder --chown=meeds:meeds \
+     /src/component/oauth-auth/target/social-component-oauth-auth.jar \
+     /opt/meeds/lib/social-component-oauth-auth.jar
+# Mecanismo oficial de customizacao do Meeds (lido a cada start, nenhum arquivo
+# da imagem oficial e tocado) -- ver setenv-customize.sh neste diretorio.
+COPY --chown=meeds:meeds setenv-customize.sh /opt/meeds/bin/setenv-customize.sh
